@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({
 mockNextServerModules();
 
 import {
+  moveProductInCategoryAction,
   saveProductAction,
   setProductImageColorAction,
 } from "@/actions/admin/products";
@@ -396,5 +397,128 @@ describe("saveProductAction — image colors", () => {
     );
     expect(result.status).toBe("error");
     expect(result.fieldErrors?.bundlePrice).toBeTruthy();
+  });
+
+  it("appends new products to the end of their category order", async () => {
+    const calls: FakeCall[] = [];
+    state.fake = createFakeSupabase({
+      user: ADMIN,
+      tables: {
+        settings: {
+          data: [
+            {
+              key: "product_platforms",
+              value: [{ value: "tajer", label: "تاجر" }],
+            },
+          ],
+          error: null,
+        },
+        products: { data: null, error: null },
+        "products:insert": { data: { id: PRODUCT_ID }, error: null },
+        product_sourcing: { data: null, error: null },
+        product_sizes: { data: null, error: null },
+        product_colors: { data: null, error: null },
+      },
+      onCall: (call) => calls.push(call),
+    });
+
+    try {
+      await saveProductAction({ status: "idle" }, baseProductForm());
+    } catch {
+      // redirect() throws in Next.js
+    }
+
+    const insert = calls.find(
+      (call) => call.table === "products" && call.op === "insert"
+    );
+    expect(insert?.payload).toMatchObject({ category_sort_order: 0 });
+  });
+});
+
+describe("moveProductInCategoryAction", () => {
+  const PRODUCT_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const PRODUCT_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+  const PRODUCT_C = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+
+  it("requires an admin session", async () => {
+    state.fake = createFakeSupabase({ user: null });
+    const result = await moveProductInCategoryAction(PRODUCT_A, "up");
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects an invalid product id and direction", async () => {
+    state.fake = createFakeSupabase({ user: ADMIN });
+    expect((await moveProductInCategoryAction("bad-id", "up")).ok).toBe(false);
+    expect(
+      (await moveProductInCategoryAction(PRODUCT_A, "left" as "up")).ok
+    ).toBe(false);
+  });
+
+  it("swaps adjacent products inside the same category only", async () => {
+    const calls: FakeCall[] = [];
+    state.fake = createFakeSupabase({
+      user: ADMIN,
+      tables: {
+        "products:select": {
+          data: [
+            { id: PRODUCT_A, category_id: CATEGORY_ID },
+            {
+              id: PRODUCT_B,
+              category_id: "99999999-9999-9999-9999-999999999999",
+            },
+            { id: PRODUCT_C, category_id: CATEGORY_ID },
+          ],
+          error: null,
+        },
+        "products:update": { data: null, error: null },
+      },
+      onCall: (call) => calls.push(call),
+    });
+
+    const result = await moveProductInCategoryAction(PRODUCT_C, "up");
+    expect(result.ok).toBe(true);
+
+    const updates = calls.filter(
+      (call) => call.table === "products" && call.op === "update"
+    );
+    expect(updates).toHaveLength(2);
+    expect(updates.map((call) => call.payload)).toEqual([
+      { category_sort_order: 0 },
+      { category_sort_order: 1 },
+    ]);
+    expect(updates[0]?.filters).toContainEqual({
+      col: "id",
+      op: "eq",
+      value: PRODUCT_C,
+    });
+    expect(updates[1]?.filters).toContainEqual({
+      col: "id",
+      op: "eq",
+      value: PRODUCT_A,
+    });
+    expect(
+      updates.some((call) =>
+        call.filters.some((filter) => filter.value === PRODUCT_B)
+      )
+    ).toBe(false);
+  });
+
+  it("is a no-op at the category boundaries", async () => {
+    const calls: FakeCall[] = [];
+    state.fake = createFakeSupabase({
+      user: ADMIN,
+      tables: {
+        "products:select": {
+          data: [{ id: PRODUCT_A, category_id: CATEGORY_ID }],
+          error: null,
+        },
+      },
+      onCall: (call) => calls.push(call),
+    });
+
+    expect((await moveProductInCategoryAction(PRODUCT_A, "up")).ok).toBe(true);
+    expect(
+      calls.filter((call) => call.op === "update")
+    ).toHaveLength(0);
   });
 });

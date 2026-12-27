@@ -49,6 +49,7 @@ async function requireAdmin() {
 
 function revalidateStore(productId?: string, slug?: string) {
   revalidatePath("/admin/products");
+  revalidatePath("/admin/product-order");
   revalidatePath("/admin");
   revalidatePath("/products");
   revalidatePath("/");
@@ -266,6 +267,37 @@ export async function saveProductAction(
     }
   }
 
+  // New products — and products moved to another category — go to the end
+  // of the destination category's display order.
+  let categorySortOrder: number | null = null;
+  if (data.categoryId) {
+    let previousCategoryId: string | null = null;
+    if (id) {
+      const { data: currentProduct } = await supabase
+        .from("products")
+        .select("category_id")
+        .eq("id", id)
+        .maybeSingle();
+      previousCategoryId =
+        (currentProduct as { category_id?: string | null } | null)
+          ?.category_id ?? null;
+    }
+    if (!id || previousCategoryId !== data.categoryId) {
+      const { data: last } = await supabase
+        .from("products")
+        .select("category_sort_order")
+        .eq("category_id", data.categoryId)
+        .order("category_sort_order", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const lastOrder = Number(
+        (last as { category_sort_order?: number | string } | null)
+          ?.category_sort_order
+      );
+      categorySortOrder = (Number.isFinite(lastOrder) ? lastOrder : -1) + 1;
+    }
+  }
+
   const payload = {
     name: data.name,
     slug: data.slug,
@@ -283,6 +315,9 @@ export async function saveProductAction(
     quantity_tiers: data.quantityTiers,
     bundle_product_id: data.bundleProductId,
     bundle_price: data.bundlePrice,
+    ...(categorySortOrder !== null
+      ? { category_sort_order: categorySortOrder }
+      : {}),
   };
 
   // ---- create or update ----
@@ -570,6 +605,62 @@ export async function moveProductAction(
       .from("products")
       .update({ sort_order: i })
       .eq("id", product.id);
+  }
+
+  revalidateStore();
+  return { ok: true };
+}
+
+/**
+ * Moves a product up/down inside its own category only (the per-category
+ * order shown on /products?category=...). The global "all products" order
+ * (`sort_order`) is left untouched.
+ */
+export async function moveProductInCategoryAction(
+  productId: string,
+  direction: "up" | "down"
+): Promise<ActionResult> {
+  const { supabase, authorized } = await requireAdmin();
+  if (!authorized) return { ok: false, error: "غير مصرح لك بهذا الإجراء" };
+  if (!UUID_REGEX.test(productId)) {
+    return { ok: false, error: "معرّف المنتج غير صحيح" };
+  }
+  if (direction !== "up" && direction !== "down") {
+    return { ok: false, error: "اتجاه غير صحيح" };
+  }
+
+  const { data: all } = await supabase
+    .from("products")
+    .select("id, category_id")
+    .order("category_sort_order", { ascending: true })
+    .order("created_at", { ascending: false });
+
+  const rows = (all ?? []) as { id: string; category_id: string | null }[];
+  const product = rows.find((row) => row.id === productId);
+  if (!product) return { ok: false, error: "المنتج غير موجود" };
+  if (!product.category_id) {
+    return { ok: false, error: "المنتج غير مرتبط بتصنيف" };
+  }
+
+  const list = rows.filter((row) => row.category_id === product.category_id);
+  const index = list.findIndex((row) => row.id === productId);
+  if (index === -1) return { ok: false, error: "المنتج غير موجود" };
+
+  const targetIndex = direction === "up" ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= list.length) return { ok: true };
+
+  const reordered = list.slice();
+  const current = reordered[index]!;
+  const target = reordered[targetIndex]!;
+  reordered[index] = target;
+  reordered[targetIndex] = current;
+
+  for (let i = 0; i < reordered.length; i++) {
+    const item = reordered[i]!;
+    await supabase
+      .from("products")
+      .update({ category_sort_order: i })
+      .eq("id", item.id);
   }
 
   revalidateStore();

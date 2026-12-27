@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Package, Pencil, Plus, Star, TriangleAlert } from "lucide-react";
+import { Package, Pencil, Plus, Star, TriangleAlert, ArrowUpDown } from "lucide-react";
 import { getAllProductsAdmin } from "@/lib/db/products";
 import { getStoreSettings } from "@/lib/db/settings";
 import { ProductRowActions } from "@/components/admin/product-row-actions";
@@ -33,13 +33,22 @@ export default async function AdminProductsPage() {
             {formatNumber(products.length)} منتجًا في المتجر
           </p>
         </div>
-        <Link
-          href="/admin/products/new"
-          className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-bold text-ink transition-colors hover:bg-brand-strong"
-        >
-          <Plus className="size-4.5" aria-hidden />
-          إضافة منتج
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/product-order"
+            className="inline-flex h-11 items-center gap-2 rounded-lg border border-line bg-white px-4 text-sm font-bold text-ink/70 transition-colors hover:border-brand-line hover:text-brand-ink"
+          >
+            <ArrowUpDown className="size-4.5" aria-hidden />
+            ترتيب داخل التصنيفات
+          </Link>
+          <Link
+            href="/admin/products/new"
+            className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand px-5 text-sm font-bold text-ink transition-colors hover:bg-brand-strong"
+          >
+            <Plus className="size-4.5" aria-hidden />
+            إضافة منتج
+          </Link>
+        </div>
       </header>
 
       {(lowStockProducts.length > 0 || outOfStockCount > 0) ? (

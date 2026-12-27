@@ -51,7 +51,7 @@ export function filterProducts(
     return products;
   }
 
-  return products.filter((product) => {
+  const filtered = products.filter((product) => {
     if (categorySlug && product.category?.slug !== categorySlug) {
       return false;
     }
@@ -66,4 +66,14 @@ export function filterProducts(
     }
     return true;
   });
+
+  if (!categorySlug) return filtered;
+
+  // Inside a category, use the per-category manual order managed from
+  // /admin/product-order (newest first as a tie-breaker).
+  return filtered.sort(
+    (a, b) =>
+      a.categorySortOrder - b.categorySortOrder ||
+      b.createdAt.localeCompare(a.createdAt)
+  );
 }

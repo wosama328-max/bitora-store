@@ -72,7 +72,7 @@ export function getProductImageUrl(
 /* ---------------- raw shapes ---------------- */
 
 const SUMMARY_PRODUCT_SELECT =
-  "id, name, slug, created_at, price, old_price, is_active, featured, free_shipping, quantity_tiers, bundle_product_id, bundle_price, material, gender, fit, usage_note, categories(id, name, slug, description, sort_order, is_active, created_at), product_images(id, product_id, storage_path, alt, color, sort_order, created_at), product_sizes(id, product_id, size, stock), product_colors(id, product_id, name, hex)";
+  "id, name, slug, created_at, category_sort_order, price, old_price, is_active, featured, free_shipping, quantity_tiers, bundle_product_id, bundle_price, material, gender, fit, usage_note, categories(id, name, slug, description, sort_order, is_active, created_at), product_images(id, product_id, storage_path, alt, color, sort_order, created_at), product_sizes(id, product_id, size, stock), product_colors(id, product_id, name, hex)";
 
 const PRODUCT_SELECT = `${SUMMARY_PRODUCT_SELECT}, description, updated_at, product_videos(id, product_id, storage_path, title, sort_order, created_at)`;
 
@@ -207,6 +207,7 @@ export function mapProductSummary(raw: RawProduct): ProductSummary {
     name: raw.name,
     slug: raw.slug,
     createdAt: raw.created_at,
+    categorySortOrder: toNumber(raw.category_sort_order),
     price,
     oldPrice,
     hasDiscount,
@@ -281,10 +282,15 @@ export async function getActiveProducts(
   }
 
   // Manual display order (managed from the admin), newest first as
-  // a tie-breaker.
-  const { data, error } = await query
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: false });
+  // a tie-breaker. Category-filtered queries use the per-category order.
+  const ordered = filters.categorySlug
+    ? query
+        .order("category_sort_order", { ascending: true })
+        .order("created_at", { ascending: false })
+    : query
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: false });
+  const { data, error } = await ordered;
 
   if (error) throw new Error(`Failed to load products: ${error.message}`);
   return (data ?? []).map((raw) => mapProductSummary(toRawProduct(raw)));

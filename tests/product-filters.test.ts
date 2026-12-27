@@ -11,6 +11,7 @@ function makeProduct(overrides: Partial<ProductSummary> = {}): ProductSummary {
     name: "منتج تجريبي",
     slug: "p1",
     createdAt: "2026-01-01T00:00:00.000Z",
+    categorySortOrder: 0,
     price: 100,
     oldPrice: null,
     hasDiscount: false,
@@ -118,6 +119,48 @@ describe("filterProducts", () => {
     expect(
       filterProducts(products, { q: "ساعة%" }).map((p) => p.id)
     ).toEqual(["p2"]);
+  });
+
+  it("orders products inside a category by their per-category order", () => {
+    const category = {
+      id: "c1",
+      name: "ملابس",
+      slug: "clothes",
+      description: null,
+      imageUrl: null,
+    };
+    const products = [
+      makeProduct({
+        id: "p1",
+        category,
+        categorySortOrder: 2,
+        createdAt: "2026-01-03T00:00:00.000Z",
+      }),
+      makeProduct({
+        id: "p2",
+        category,
+        categorySortOrder: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+      makeProduct({
+        id: "p3",
+        category,
+        categorySortOrder: 1,
+        createdAt: "2026-01-02T00:00:00.000Z",
+      }),
+    ];
+
+    expect(
+      filterProducts(products, { categorySlug: "clothes" }).map((p) => p.id)
+    ).toEqual(["p2", "p3", "p1"]);
+  });
+
+  it("keeps the server order for the all-products view", () => {
+    const products = [
+      makeProduct({ id: "p1", categorySortOrder: 5 }),
+      makeProduct({ id: "p2", categorySortOrder: 1 }),
+    ];
+    expect(filterProducts(products)).toBe(products);
   });
 
   it("combines filters", () => {

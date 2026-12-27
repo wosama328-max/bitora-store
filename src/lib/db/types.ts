@@ -59,6 +59,8 @@ export type ProductRow = {
   /** Optional complementary product paired with this one at a bundle price. */
   bundle_product_id: string | null;
   bundle_price: number | string | null;
+  sort_order: number;
+  category_sort_order: number;
   created_at: string;
   updated_at: string;
 };
@@ -210,6 +212,8 @@ export type ProductSummary = {
   name: string;
   slug: string;
   createdAt: string;
+  /** Manual order shown inside the product's category on /products. */
+  categorySortOrder: number;
   price: number;
   oldPrice: number | null;
   hasDiscount: boolean;

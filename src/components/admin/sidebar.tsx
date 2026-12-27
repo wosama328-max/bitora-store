@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Activity,
+  ArrowUpDown,
   ExternalLink,
   LayoutDashboard,
   LayoutList,
@@ -33,6 +34,7 @@ const NAV_ITEMS = [
   { href: "/admin/abandoned-carts", label: "السلات المتروكة", icon: ShoppingCart, exact: false },
   { href: "/admin/customers", label: "العملاء", icon: Users, exact: false },
   { href: "/admin/products", label: "المنتجات", icon: Package, exact: false },
+  { href: "/admin/product-order", label: "ترتيب المنتجات", icon: ArrowUpDown, exact: false },
   { href: "/admin/categories", label: "التصنيفات", icon: LayoutList, exact: false },
   { href: "/admin/coupons", label: "أكواد الخصم", icon: Tag, exact: false },
   { href: "/admin/reviews", label: "التقييمات", icon: MessageSquare, exact: false },
