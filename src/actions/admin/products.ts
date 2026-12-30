@@ -570,6 +570,17 @@ export async function toggleProductFeaturedAction(
    Display order (manual ordering shown in the storefront)
    ============================================================ */
 
+function reorderErrorFor(status: string): ActionResult {
+  if (status === "not_found") return { ok: false, error: "المنتج غير موجود" };
+  if (status === "no_category") {
+    return { ok: false, error: "المنتج غير مرتبط بتصنيف" };
+  }
+  if (status === "invalid_direction") {
+    return { ok: false, error: "اتجاه غير صحيح" };
+  }
+  return { ok: false, error: "تعذر ترتيب المنتج — حاول مرة أخرى" };
+}
+
 export async function moveProductAction(
   productId: string,
   direction: "up" | "down"
@@ -579,33 +590,29 @@ export async function moveProductAction(
   if (!UUID_REGEX.test(productId)) {
     return { ok: false, error: "معرّف المنتج غير صحيح" };
   }
-
-  const { data: all } = await supabase
-    .from("products")
-    .select("id")
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: false });
-
-  const list = all ?? [];
-  const index = list.findIndex((p) => p.id === productId);
-  if (index === -1) return { ok: false, error: "المنتج غير موجود" };
-
-  const targetIndex = direction === "up" ? index - 1 : index + 1;
-  if (targetIndex < 0 || targetIndex >= list.length) return { ok: true };
-
-  const reordered = list.slice();
-  const current = reordered[index]!;
-  const target = reordered[targetIndex]!;
-  reordered[index] = target;
-  reordered[targetIndex] = current;
-
-  for (let i = 0; i < reordered.length; i++) {
-    const product = reordered[i]!;
-    await supabase
-      .from("products")
-      .update({ sort_order: i })
-      .eq("id", product.id);
+  if (direction !== "up" && direction !== "down") {
+    return { ok: false, error: "اتجاه غير صحيح" };
   }
+
+  // Single atomic DB call (see sql/27_fast_product_reorder.sql) instead of
+  // updating every product row sequentially from the server.
+  const { data, error } = await supabase.rpc("admin_move_product", {
+    p_product_id: productId,
+    p_direction: direction,
+  });
+
+  if (error) {
+    console.error("[products] move rpc failed:", error.message);
+    return reorderErrorFor("");
+  }
+
+  const status =
+    typeof data === "object" && data !== null && "status" in data
+      ? String((data as { status?: unknown }).status ?? "")
+      : "";
+
+  if (status === "boundary") return { ok: true };
+  if (status !== "moved") return reorderErrorFor(status);
 
   revalidateStore();
   return { ok: true };
@@ -629,39 +636,28 @@ export async function moveProductInCategoryAction(
     return { ok: false, error: "اتجاه غير صحيح" };
   }
 
-  const { data: all } = await supabase
-    .from("products")
-    .select("id, category_id")
-    .order("category_sort_order", { ascending: true })
-    .order("created_at", { ascending: false });
+  // Single atomic DB call (see sql/27_fast_product_reorder.sql) instead of
+  // fetching the catalog and updating every row in the category one-by-one.
+  const { data, error } = await supabase.rpc(
+    "admin_move_product_in_category",
+    {
+      p_product_id: productId,
+      p_direction: direction,
+    }
+  );
 
-  const rows = (all ?? []) as { id: string; category_id: string | null }[];
-  const product = rows.find((row) => row.id === productId);
-  if (!product) return { ok: false, error: "المنتج غير موجود" };
-  if (!product.category_id) {
-    return { ok: false, error: "المنتج غير مرتبط بتصنيف" };
+  if (error) {
+    console.error("[products] category move rpc failed:", error.message);
+    return reorderErrorFor("");
   }
 
-  const list = rows.filter((row) => row.category_id === product.category_id);
-  const index = list.findIndex((row) => row.id === productId);
-  if (index === -1) return { ok: false, error: "المنتج غير موجود" };
+  const status =
+    typeof data === "object" && data !== null && "status" in data
+      ? String((data as { status?: unknown }).status ?? "")
+      : "";
 
-  const targetIndex = direction === "up" ? index - 1 : index + 1;
-  if (targetIndex < 0 || targetIndex >= list.length) return { ok: true };
-
-  const reordered = list.slice();
-  const current = reordered[index]!;
-  const target = reordered[targetIndex]!;
-  reordered[index] = target;
-  reordered[targetIndex] = current;
-
-  for (let i = 0; i < reordered.length; i++) {
-    const item = reordered[i]!;
-    await supabase
-      .from("products")
-      .update({ category_sort_order: i })
-      .eq("id", item.id);
-  }
+  if (status === "boundary") return { ok: true };
+  if (status !== "moved") return reorderErrorFor(status);
 
   revalidateStore();
   return { ok: true };

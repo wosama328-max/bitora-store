@@ -478,6 +478,86 @@ export async function getAllProductsAdmin(): Promise<ProductDetails[]> {
   return (data ?? []).map((raw) => mapProduct(toRawProduct(raw)));
 }
 
+export type ProductOrderAdminItem = {
+  id: string;
+  name: string;
+  slug: string;
+  price: number;
+  isActive: boolean;
+  categoryId: string | null;
+  categorySortOrder: number;
+  createdAt: string;
+  imageUrl: string | null;
+};
+
+/**
+ * Minimal payload for the /admin/product-order page: only the fields the
+ * ordering list renders (no descriptions, videos, sizes, colors, sourcing).
+ */
+export async function getProductOrderItemsAdmin(): Promise<
+  ProductOrderAdminItem[]
+> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("products")
+    .select(
+      "id, name, slug, price, is_active, category_id, category_sort_order, created_at, product_images(storage_path, sort_order, created_at)"
+    )
+    .order("category_sort_order", { ascending: true })
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Failed to load products: ${error.message}`);
+
+  type RawOrderProduct = {
+    id: string;
+    name: string;
+    slug: string;
+    price: number | string | null;
+    is_active: boolean;
+    category_id: string | null;
+    category_sort_order: number | string | null;
+    created_at: string;
+    product_images?:
+      | {
+          storage_path: string;
+          sort_order: number | null;
+          created_at: string | null;
+        }[]
+      | null;
+  };
+
+  return ((data ?? []) as unknown as RawOrderProduct[]).map((raw) => {
+    const images = (Array.isArray(raw.product_images)
+      ? raw.product_images
+      : []
+    )
+      .slice()
+      .sort(
+        (a, b) =>
+          Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0) ||
+          String(a.created_at ?? "").localeCompare(
+            String(b.created_at ?? "")
+          )
+      );
+    const imageUrl =
+      images
+        .map((img) => getProductImageUrl(img.storage_path))
+        .find((url): url is string => Boolean(url)) ?? null;
+
+    return {
+      id: raw.id,
+      name: raw.name,
+      slug: raw.slug,
+      price: toNumber(raw.price),
+      isActive: Boolean(raw.is_active),
+      categoryId: raw.category_id,
+      categorySortOrder: toNumber(raw.category_sort_order),
+      createdAt: raw.created_at,
+      imageUrl,
+    };
+  });
+}
+
 export async function getProductByIdAdmin(
   id: string
 ): Promise<ProductDetails | null> {

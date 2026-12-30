@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({
 mockNextServerModules();
 
 import {
+  moveProductAction,
   moveProductInCategoryAction,
   saveProductAction,
   setProductImageColorAction,
@@ -437,7 +438,6 @@ describe("saveProductAction — image colors", () => {
 
 describe("moveProductInCategoryAction", () => {
   const PRODUCT_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
-  const PRODUCT_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
   const PRODUCT_C = "cccccccc-cccc-cccc-cccc-cccccccccccc";
 
   it("requires an admin session", async () => {
@@ -454,23 +454,15 @@ describe("moveProductInCategoryAction", () => {
     ).toBe(false);
   });
 
-  it("swaps adjacent products inside the same category only", async () => {
+  it("uses one atomic RPC call instead of per-row table updates", async () => {
     const calls: FakeCall[] = [];
     state.fake = createFakeSupabase({
       user: ADMIN,
-      tables: {
-        "products:select": {
-          data: [
-            { id: PRODUCT_A, category_id: CATEGORY_ID },
-            {
-              id: PRODUCT_B,
-              category_id: "99999999-9999-9999-9999-999999999999",
-            },
-            { id: PRODUCT_C, category_id: CATEGORY_ID },
-          ],
+      rpc: {
+        admin_move_product_in_category: () => ({
+          data: { status: "moved", changed: 2 },
           error: null,
-        },
-        "products:update": { data: null, error: null },
+        }),
       },
       onCall: (call) => calls.push(call),
     });
@@ -478,47 +470,94 @@ describe("moveProductInCategoryAction", () => {
     const result = await moveProductInCategoryAction(PRODUCT_C, "up");
     expect(result.ok).toBe(true);
 
-    const updates = calls.filter(
-      (call) => call.table === "products" && call.op === "update"
-    );
-    expect(updates).toHaveLength(2);
-    expect(updates.map((call) => call.payload)).toEqual([
-      { category_sort_order: 0 },
-      { category_sort_order: 1 },
+    const fake = state.fake as ReturnType<typeof createFakeSupabase>;
+    expect(fake.__rpcCalls).toEqual([
+      {
+        name: "admin_move_product_in_category",
+        args: { p_product_id: PRODUCT_C, p_direction: "up" },
+      },
     ]);
-    expect(updates[0]?.filters).toContainEqual({
-      col: "id",
-      op: "eq",
-      value: PRODUCT_C,
-    });
-    expect(updates[1]?.filters).toContainEqual({
-      col: "id",
-      op: "eq",
-      value: PRODUCT_A,
-    });
     expect(
-      updates.some((call) =>
-        call.filters.some((filter) => filter.value === PRODUCT_B)
-      )
-    ).toBe(false);
+      calls.filter((call) => call.table === "products")
+    ).toHaveLength(0);
   });
 
   it("is a no-op at the category boundaries", async () => {
     const calls: FakeCall[] = [];
     state.fake = createFakeSupabase({
       user: ADMIN,
-      tables: {
-        "products:select": {
-          data: [{ id: PRODUCT_A, category_id: CATEGORY_ID }],
+      rpc: {
+        admin_move_product_in_category: () => ({
+          data: { status: "boundary" },
           error: null,
-        },
+        }),
       },
       onCall: (call) => calls.push(call),
     });
 
     expect((await moveProductInCategoryAction(PRODUCT_A, "up")).ok).toBe(true);
+    expect(calls.filter((call) => call.op === "update")).toHaveLength(0);
+  });
+
+  it("maps RPC errors and not-found statuses to Arabic errors", async () => {
+    state.fake = createFakeSupabase({
+      user: ADMIN,
+      rpc: {
+        admin_move_product_in_category: () => ({
+          data: { status: "no_category" },
+          error: null,
+        }),
+      },
+    });
+    const noCategory = await moveProductInCategoryAction(PRODUCT_A, "up");
+    expect(noCategory).toEqual({
+      ok: false,
+      error: "المنتج غير مرتبط بتصنيف",
+    });
+
+    state.fake = createFakeSupabase({
+      user: ADMIN,
+      rpc: {
+        admin_move_product_in_category: () => ({
+          data: null,
+          error: { message: "boom" },
+        }),
+      },
+    });
+    const failed = await moveProductInCategoryAction(PRODUCT_A, "up");
+    expect(failed.ok).toBe(false);
+  });
+});
+
+describe("moveProductAction", () => {
+  const PRODUCT_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+
+  it("validates input and delegates the global swap to one RPC call", async () => {
+    state.fake = createFakeSupabase({ user: null });
+    expect((await moveProductAction(PRODUCT_A, "down")).ok).toBe(false);
+
+    state.fake = createFakeSupabase({ user: ADMIN });
+    expect((await moveProductAction("bad-id", "down")).ok).toBe(false);
     expect(
-      calls.filter((call) => call.op === "update")
-    ).toHaveLength(0);
+      (await moveProductAction(PRODUCT_A, "left" as "up")).ok
+    ).toBe(false);
+
+    state.fake = createFakeSupabase({
+      user: ADMIN,
+      rpc: {
+        admin_move_product: () => ({
+          data: { status: "moved", changed: 2 },
+          error: null,
+        }),
+      },
+    });
+    expect((await moveProductAction(PRODUCT_A, "down")).ok).toBe(true);
+    const fake = state.fake as ReturnType<typeof createFakeSupabase>;
+    expect(fake.__rpcCalls).toEqual([
+      {
+        name: "admin_move_product",
+        args: { p_product_id: PRODUCT_A, p_direction: "down" },
+      },
+    ]);
   });
 });

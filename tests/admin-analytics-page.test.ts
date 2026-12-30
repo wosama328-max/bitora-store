@@ -5,15 +5,25 @@ import type {
   AnalyticsOverview,
   AnalyticsSession,
 } from "@/lib/db/analytics";
+import type { FinanceSummary } from "@/lib/db/finance";
 
 const state = vi.hoisted(() => ({
   overview: null as AnalyticsOverview | null,
   sessions: [] as AnalyticsSession[],
+  finance: null as FinanceSummary | null,
 }));
 
 vi.mock("@/lib/db/analytics", () => ({
   getAnalyticsOverview: async () => state.overview,
   getAnalyticsSessions: async () => state.sessions,
+}));
+
+vi.mock("@/lib/db/finance", () => ({
+  getFinanceSummary: async () => state.finance,
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
 }));
 
 vi.mock("next/link", async () => {
@@ -197,16 +207,78 @@ function makeSession(overrides: Partial<AnalyticsSession> = {}): AnalyticsSessio
   };
 }
 
-async function render(days = "7"): Promise<string> {
+async function render(days = "7", date?: string): Promise<string> {
   const element = await AdminAnalyticsPage({
-    searchParams: Promise.resolve({ days }),
+    searchParams: Promise.resolve(date ? { days, date } : { days }),
   });
   return renderToStaticMarkup(element);
+}
+
+function makeFinance(overrides: Partial<FinanceSummary> = {}): FinanceSummary {
+  return {
+    days: 7,
+    rangeStart: "2026-12-11",
+    rangeEnd: "2026-12-17",
+    ordersCount: 3,
+    salesTotal: 3200,
+    productRevenue: 3050,
+    cogs: 1400,
+    shippingLoss: 150,
+    grossProfit: 1500,
+    adSpend: 600,
+    netProfit: 900,
+    roas: 5.08,
+    aov: 1016.67,
+    profitMargin: 29.5,
+    allOrders: 4,
+    cancelledOrders: 1,
+    cancelledValue: 850,
+    deliveredOrders: 1,
+    adSpendByPlatform: [{ platform: "meta", amount: 600, count: 2 }],
+    adSpendByCampaign: [{ campaign: "test_launch", amount: 600, entries: 2 }],
+    adSpendEntries: [
+      {
+        id: "11111111-1111-1111-1111-111111111111",
+        spentOn: "2026-12-15",
+        platform: "meta",
+        campaign: "test_launch",
+        amount: 600,
+        note: null,
+        createdAt: "2026-12-15T10:00:00.000Z",
+      },
+    ],
+    daily: [
+      {
+        day: "2026-12-17",
+        orders: 1,
+        salesTotal: 1200,
+        productRevenue: 1100,
+        cogs: 500,
+        shippingLoss: 50,
+        grossProfit: 550,
+        adSpend: 200,
+        netProfit: 350,
+      },
+    ],
+    productProfit: [
+      {
+        productId: "prod-1",
+        name: "هدية حامل موبايل + سماعات",
+        slug: "desk-phone-stand-galaxy-buds-3-pro-gift",
+        quantity: 2,
+        revenue: 1100,
+        cost: 500,
+        profit: 600,
+      },
+    ],
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
   state.overview = makeOverview();
   state.sessions = [makeSession()];
+  state.finance = makeFinance();
 });
 
 describe("AdminAnalyticsPage", () => {
@@ -301,5 +373,45 @@ describe("AdminAnalyticsPage", () => {
     const html = await render("7");
     expect(html).toContain("بيانات التحليلات غير جاهزة");
     expect(html).not.toContain("المصادر والحملات الإعلانية");
+  });
+
+  it("renders finance KPIs, net profit after ads, ad spend manager and product profit", async () => {
+    const html = await render("7");
+    expect(html).toContain("الأداء المالي والأرباح");
+    expect(html).toContain("الربح بعد الإعلانات");
+    expect(html).toContain("900 ج.م");
+    expect(html).toContain("5.08x");
+    expect(html).toContain("إضافة مصاريف إعلان");
+    expect(html).toContain("test_launch");
+    expect(html).toContain("أربح المنتجات");
+    expect(html).toContain("أداء الحملات الإعلانية");
+    expect(html).not.toContain("NaN");
+  });
+
+  it("shows the finance migration fallback when finance data is unavailable", async () => {
+    state.finance = null;
+    const html = await render("7");
+    expect(html).toContain("بيانات الأرباح والإعلانات غير جاهزة");
+    expect(html).not.toContain("الأداء المالي والأرباح");
+  });
+
+  it("renders the single-day filter and marks the chosen day", async () => {
+    const html = await render("7", "2026-12-17");
+    expect(html).toContain("فلتر يوم محدد");
+    expect(html).toContain('name="date"');
+    expect(html).toContain('value="2026-12-17"');
+    expect(html).toContain("عرض يوم");
+    expect(html).toContain("رجوع لكل الفترة");
+    expect(html).toContain('href="/admin/analytics?days=7"');
+    expect(html).not.toMatch(/aria-current="page"[^>]*href="\/admin\/analytics\?days=7"/);
+  });
+
+  it("ignores an invalid date param and keeps the range view", async () => {
+    const html = await render("14", "not-a-date");
+    expect(html).toContain("فلتر يوم محدد");
+    expect(html).not.toContain("رجوع لكل الفترة");
+    expect(html).toMatch(
+      /aria-current="page"[^>]*href="\/admin\/analytics\?days=14"|href="\/admin\/analytics\?days=14"[^>]*aria-current="page"/
+    );
   });
 });

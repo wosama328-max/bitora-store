@@ -11,6 +11,7 @@ import {
   type ResolvedProductFilters,
 } from "@/lib/product-filters";
 import { formatNumber } from "@/lib/format";
+import { isRamadanCategory } from "@/lib/ramadan";
 import { cn } from "@/lib/utils";
 import type { CategoryInfo, ProductSummary } from "@/lib/db/types";
 
@@ -90,6 +91,13 @@ export function ProductsBrowser({
     ) {
       return;
     }
+
+    // Let Next.js navigate to the Ramadan campaign URL so the server can
+    // render its dedicated landing page instead of the generic grid.
+    if (isRamadanCategory(next.categorySlug)) {
+      return;
+    }
+
     event.preventDefault();
 
     const current = `${window.location.pathname}${window.location.search}`;

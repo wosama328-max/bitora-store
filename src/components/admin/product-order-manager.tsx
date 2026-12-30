@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -41,13 +41,21 @@ export function ProductOrderManager({
   const { toast } = useToast();
   const [isPending, startTransition] = useTransition();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [localCategories, setLocalCategories] = useState(categories);
   const [activeCategoryId, setActiveCategoryId] = useState(() => {
     const withProducts = categories.find((c) => c.products.length > 0);
     return (withProducts ?? categories[0])?.id ?? "";
   });
 
+  // Adopt fresh server data after router.refresh().
+  useEffect(() => {
+    setLocalCategories(categories);
+  }, [categories]);
+
   const activeCategory =
-    categories.find((c) => c.id === activeCategoryId) ?? categories[0] ?? null;
+    localCategories.find((c) => c.id === activeCategoryId) ??
+    localCategories[0] ??
+    null;
   const busy = busyId !== null || isPending;
 
   async function move(
@@ -55,14 +63,43 @@ export function ProductOrderManager({
     direction: "up" | "down",
     key: string
   ) {
-    if (busy) return;
+    if (busy || !activeCategory) return;
     setBusyId(key);
+
+    const categoryId = activeCategory.id;
+    const list = activeCategory.products;
+    const currentIndex = list.findIndex((p) => p.id === productId);
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    const previousCategories = localCategories;
+
+    if (
+      currentIndex >= 0 &&
+      targetIndex >= 0 &&
+      targetIndex < list.length
+    ) {
+      // Optimistic swap — the row moves instantly, before the server replies.
+      setLocalCategories((prev) =>
+        prev.map((category) => {
+          if (category.id !== categoryId) return category;
+          const next = category.products.slice();
+          const current = next[currentIndex]!;
+          next[currentIndex] = next[targetIndex]!;
+          next[targetIndex] = current;
+          return { ...category, products: next };
+        })
+      );
+    }
+
     const result = await moveProductInCategoryAction(productId, direction);
     setBusyId(null);
     if (result.ok) {
       startTransition(() => router.refresh());
-    } else if (result.error) {
-      toast({ variant: "error", title: result.error });
+    } else {
+      // Roll back the optimistic swap if the server rejected it.
+      setLocalCategories(previousCategories);
+      if (result.error) {
+        toast({ variant: "error", title: result.error });
+      }
     }
   }
 
@@ -74,7 +111,7 @@ export function ProductOrderManager({
         role="tablist"
         aria-label="اختيار التصنيف"
       >
-        {categories.map((category) => {
+        {localCategories.map((category) => {
           const active = activeCategory?.id === category.id;
           return (
             <button

@@ -1,6 +1,6 @@
 import { ArrowUpDown } from "lucide-react";
 import { getAllCategoriesAdmin } from "@/lib/db/categories";
-import { getAllProductsAdmin } from "@/lib/db/products";
+import { getProductOrderItemsAdmin } from "@/lib/db/products";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatNumber } from "@/lib/format";
 import {
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminProductOrderPage() {
   const [categories, products] = await Promise.all([
     getAllCategoriesAdmin(),
-    getAllProductsAdmin(),
+    getProductOrderItemsAdmin(),
   ]);
 
   const categoryRows: ProductOrderCategory[] = categories.map((category) => ({
@@ -22,7 +22,7 @@ export default async function AdminProductOrderPage() {
     slug: category.slug,
     isActive: category.isActive,
     products: products
-      .filter((product) => product.category?.id === category.id)
+      .filter((product) => product.categoryId === category.id)
       .sort(
         (a, b) =>
           a.categorySortOrder - b.categorySortOrder ||
@@ -39,7 +39,7 @@ export default async function AdminProductOrderPage() {
   }));
 
   const uncategorizedCount = products.filter(
-    (product) => !product.category
+    (product) => !product.categoryId
   ).length;
 
   return (

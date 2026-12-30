@@ -48,6 +48,39 @@ export async function getApprovedReviews(
   });
 }
 
+/** Approved reviews for a set of products in one query (newest first). */
+export async function getApprovedReviewsForProducts(
+  productIds: string[]
+): Promise<{ productId: string; review: ReviewInfo }[]> {
+  const ids = productIds.filter(Boolean);
+  if (ids.length === 0) return [];
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("product_reviews")
+    .select("id, product_id, name, rating, comment, created_at")
+    .in("product_id", ids)
+    .eq("is_approved", true)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) throw new Error(`Failed to load reviews: ${error.message}`);
+
+  return (data ?? []).map((row) => {
+    const r = row as ReviewRow & { product_id: string };
+    return {
+      productId: String(r.product_id),
+      review: {
+        id: String(r.id),
+        name: String(r.name),
+        rating: Number(r.rating),
+        comment: String(r.comment),
+        createdAt: String(r.created_at),
+      },
+    };
+  });
+}
+
 /** Average rating + approved count for JSON-LD and the product header. */
 export async function getReviewSummary(
   productId: string

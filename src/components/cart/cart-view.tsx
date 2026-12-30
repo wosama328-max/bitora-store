@@ -150,7 +150,7 @@ export function CartView({ shipping }: { shipping: ShippingConfig }) {
               {/* Image */}
               <Link
                 href={`/products/${item.slug}`}
-                className="relative block aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-lg border border-line bg-surface sm:w-24"
+                className="relative block aspect-square w-20 shrink-0 self-start overflow-hidden rounded-lg border border-line bg-surface sm:w-24"
               >
                 {item.image ? (
                   <Image

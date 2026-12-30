@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
 import { ProductsBrowser } from "@/components/products/products-browser";
+import {
+  RamadanLanding,
+  type RamadanLandingReview,
+} from "@/components/products/ramadan-landing";
 import { JsonLd } from "@/components/seo/json-ld";
-import { getActiveProducts } from "@/lib/db/products";
+import { getActiveProducts, getProductBySlug } from "@/lib/db/products";
 import { getCategories } from "@/lib/db/categories";
-import { resolveProductFilters } from "@/lib/product-filters";
+import { getApprovedReviewsForProducts } from "@/lib/db/reviews";
+import { filterProducts, resolveProductFilters } from "@/lib/product-filters";
+import { RAMADAN_CATEGORY_SLUG, RAMADAN_LANDING_PATH, isRamadanCategory } from "@/lib/ramadan";
 import { SITE } from "@/lib/constants";
 import { productsPageSchema } from "@/lib/structured-data";
 import { buildOpenGraph, buildRobots, buildTwitter } from "@/lib/seo";
@@ -19,8 +25,31 @@ type PageProps = {
 export async function generateMetadata({
   searchParams,
 }: PageProps): Promise<Metadata> {
-  const { q, discount } = await searchParams;
+  const { category, q, discount } = await searchParams;
   const query = q?.trim() ?? "";
+
+  // Meta Ads land on /products?category=ramdan — give that exact URL its own
+  // campaign metadata instead of the generic category listing.
+  if (isRamadanCategory(category) && query.length === 0 && discount !== "1") {
+    const title = "زينة رمضان — ستائر وأضواء رمضان بأفضل الأسعار";
+    const description =
+      "زيّن بيتك لرمضان مع ستائر الفوانيس المضيئة، أضواء LED، وماكينة القطايف — الدفع عند الاستلام وشحن لكل محافظات مصر خلال 2-5 أيام عمل.";
+    return {
+      title,
+      description,
+      alternates: { canonical: RAMADAN_LANDING_PATH },
+      robots: buildRobots(),
+      openGraph: buildOpenGraph({
+        title: `${title} | ${SITE.name}`,
+        description,
+        url: RAMADAN_LANDING_PATH,
+      }),
+      twitter: buildTwitter({
+        title: `${title} | ${SITE.name}`,
+        description,
+      }),
+    };
+  }
 
   if (query.length > 0) {
     const title = `نتائج البحث: ${query.slice(0, 40)}`;
@@ -69,6 +98,59 @@ export default async function ProductsPage({ searchParams }: PageProps) {
     getCategories(),
     getActiveProducts(),
   ]);
+
+  // The Meta Ads link `/products?category=ramdan` keeps the exact same URL
+  // but renders a dedicated Ramadan landing page with its own offer/CTA.
+  if (
+    isRamadanCategory(filters.categorySlug) &&
+    !filters.query &&
+    !filters.discountOnly
+  ) {
+    const ramadanCategory =
+      categories.find((c) => isRamadanCategory(c.slug)) ??
+      categories.find((c) => c.slug === filters.categorySlug);
+    const ramadanProducts = filterProducts(products, {
+      categorySlug: ramadanCategory?.slug ?? RAMADAN_CATEGORY_SLUG,
+    });
+
+    if (ramadanProducts.length > 0) {
+      let reviews: RamadanLandingReview[] = [];
+      const [heroDetails, reviewRows] = await Promise.all([
+        getProductBySlug(ramadanProducts[0]!.slug).catch(() => null),
+        getApprovedReviewsForProducts(
+          ramadanProducts.map((product) => product.id)
+        ).catch(() => []),
+      ]);
+      const heroImages = (heroDetails?.images ?? [])
+        .map((image) => image.url)
+        .filter(Boolean);
+
+      try {
+        const nameById = new Map(
+          ramadanProducts.map((product) => [product.id, product.name])
+        );
+        reviews = reviewRows.map(({ productId, review }) => ({
+          ...review,
+          productId,
+          productName: nameById.get(productId) ?? "",
+        }));
+      } catch {
+        // Reviews are an enhancement — never block the landing page.
+        reviews = [];
+      }
+
+      return (
+        <>
+          <JsonLd data={productsPageSchema(ramadanProducts)} />
+          <RamadanLanding
+            products={ramadanProducts}
+            reviews={reviews}
+            heroImages={heroImages}
+          />
+        </>
+      );
+    }
+  }
 
   return (
     <>

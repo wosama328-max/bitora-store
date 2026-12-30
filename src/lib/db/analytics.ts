@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isValidDateOnly } from "@/lib/format";
 
 export type VisitStats = {
   /** عدد الزوار الفريدين (كل الفترة) */
@@ -397,15 +398,18 @@ function mapSessionEvents(value: unknown): AnalyticsSessionEvent[] {
  * Returns null when the migration/RPC is not applied yet.
  */
 export async function getAnalyticsOverview(
-  days = 7
+  days = 7,
+  day: string | null = null
 ): Promise<AnalyticsOverview | null> {
   const safeDays = Math.min(90, Math.max(1, Math.floor(days) || 7));
+  const safeDay = day && isValidDateOnly(day) ? day : null;
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.rpc("admin_analytics_overview", {
-      p_days: safeDays,
-    });
+    const { data, error } = await supabase.rpc(
+      "admin_analytics_overview",
+      safeDay ? { p_days: 1, p_day: safeDay } : { p_days: safeDays }
+    );
 
     if (error || !data) {
       console.error("[analytics] overview rpc failed:", error?.message);
@@ -414,7 +418,7 @@ export async function getAnalyticsOverview(
 
     const raw = obj(data);
     return {
-      days: num(raw.days) || safeDays,
+      days: num(raw.days) || (safeDay ? 1 : safeDays),
       rangeStart: text(raw.range_start),
       rangeEnd: text(raw.range_end),
       kpis: mapKpis(raw.kpis),

@@ -651,7 +651,7 @@ export function CheckoutView() {
             <div className="mt-5 space-y-3">
               {[0, 1].map((i) => (
                 <div key={i} className="flex gap-3">
-                  <Skeleton className="aspect-[4/5] w-14 shrink-0" />
+                  <Skeleton className="aspect-square w-14 shrink-0 self-start" />
                   <div className="flex-1 space-y-2 py-1">
                     <Skeleton className="h-4 w-3/4" />
                     <Skeleton className="h-3.5 w-1/2" />
@@ -667,7 +667,7 @@ export function CheckoutView() {
                   key={`${line.productId}-${line.size}-${line.color ?? ""}`}
                   className="flex gap-3"
                 >
-                  <div className="relative aspect-[4/5] w-14 shrink-0 overflow-hidden rounded-lg border border-line bg-surface">
+                  <div className="relative aspect-square w-14 shrink-0 self-start overflow-hidden rounded-lg border border-line bg-surface">
                     {line.imageUrl ? (
                       <Image
                         src={line.imageUrl}

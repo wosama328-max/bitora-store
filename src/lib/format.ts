@@ -43,6 +43,35 @@ export function formatDate(iso: string): string {
   }
 }
 
+/** True only for a real calendar day formatted as YYYY-MM-DD. */
+export function isValidDateOnly(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/** Current calendar day in the store timezone as YYYY-MM-DD. */
+export function getStoreTodayDateString(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: STORE_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
 /** Parses a YYYY-MM-DD date at noon UTC so timezone formatting never shifts the day. */
 export function parseDateOnly(day: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);

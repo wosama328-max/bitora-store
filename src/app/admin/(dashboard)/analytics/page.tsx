@@ -4,11 +4,13 @@ import {
   AlertTriangle,
   Banknote,
   BarChart3,
+  CalendarDays,
   Clock,
   Eye,
   Globe,
   Heart,
   Layers,
+  Megaphone,
   Monitor,
   MousePointerClick,
   Percent,
@@ -16,9 +18,12 @@ import {
   Search,
   ShoppingBag,
   Smartphone,
+  Target,
   Timer,
   TrendingUp,
+  Truck,
   Users,
+  Wallet,
 } from "lucide-react";
 import {
   getAnalyticsOverview,
@@ -26,12 +31,18 @@ import {
   type AnalyticsBreakdown,
   type AnalyticsSession,
 } from "@/lib/db/analytics";
+import { getFinanceSummary } from "@/lib/db/finance";
+import { AdSpendManager } from "@/components/admin/ad-spend-manager";
+import { FinanceDailyChart } from "@/components/admin/finance-daily-chart";
+import { AD_SPEND_PLATFORM_SHORT_LABELS } from "@/lib/ad-spend";
 import {
   STORE_TIMEZONE,
   formatDateTime,
   formatDuration,
   formatNumber,
   formatPrice,
+  getStoreTodayDateString,
+  isValidDateOnly,
   parseDateOnly,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -82,21 +93,43 @@ function KpiCard({
   label,
   value,
   hint,
+  tone = "default",
 }: {
   icon: typeof Users;
   label: string;
   value: string;
   hint?: string;
+  tone?: "default" | "positive" | "negative" | "warning";
 }) {
   return (
     <div className="card-surface p-4">
       <div className="flex items-center gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface">
-          <Icon className="size-4.5 text-brand-ink" aria-hidden />
+        <div
+          className={cn(
+            "grid size-10 shrink-0 place-items-center rounded-lg",
+            tone === "warning"
+              ? "bg-warning/10 text-warning"
+              : tone === "positive"
+                ? "bg-success/10 text-success"
+                : tone === "negative"
+                  ? "bg-danger/10 text-danger"
+                  : "bg-surface text-brand-ink"
+          )}
+        >
+          <Icon className="size-4.5" aria-hidden />
         </div>
         <div className="min-w-0">
           <p className="truncate text-xs font-medium text-muted">{label}</p>
-          <p className="mt-0.5 truncate text-lg font-bold tabular-nums text-ink sm:text-xl">
+          <p
+            className={cn(
+              "mt-0.5 truncate text-lg font-bold tabular-nums sm:text-xl",
+              tone === "positive"
+                ? "text-success"
+                : tone === "negative"
+                  ? "text-danger"
+                  : "text-ink"
+            )}
+          >
             {value}
           </p>
         </div>
@@ -305,38 +338,100 @@ function SessionDetails({ session }: { session: AnalyticsSession }) {
 export default async function AdminAnalyticsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ days?: string }>;
+  searchParams: Promise<{ days?: string; date?: string }>;
 }) {
   const sp = await searchParams;
   const requestedDays = Number(sp.days);
   const days = (DAY_OPTIONS as readonly number[]).includes(requestedDays)
     ? requestedDays
     : 7;
+  const requestedDay = typeof sp.date === "string" ? sp.date.trim() : "";
+  const selectedDay = requestedDay && isValidDateOnly(requestedDay)
+    ? requestedDay
+    : null;
 
-  const [overview, sessions] = await Promise.all([
-    getAnalyticsOverview(days),
+  const [overview, sessions, finance] = await Promise.all([
+    getAnalyticsOverview(days, selectedDay),
     getAnalyticsSessions(50),
+    getFinanceSummary(days, selectedDay),
   ]);
+  const today = getStoreTodayDateString();
 
   const daysTabs = (
     <nav className="flex flex-wrap gap-1.5" aria-label="فترة التحليلات">
-      {DAY_OPTIONS.map((option) => (
-        <Link
-          key={option}
-          href={`/admin/analytics?days=${option}`}
-          scroll={false}
-          className={cn(
-            "rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-            option === days
-              ? "border-brand-ink bg-brand-soft text-brand-ink"
-              : "border-line bg-white text-ink/70 hover:border-brand-line hover:text-brand-ink"
-          )}
-          aria-current={option === days ? "page" : undefined}
-        >
-          آخر {formatNumber(option)} يوم
-        </Link>
-      ))}
+      {DAY_OPTIONS.map((option) => {
+        const active = option === days && !selectedDay;
+        return (
+          <Link
+            key={option}
+            href={`/admin/analytics?days=${option}`}
+            scroll={false}
+            className={cn(
+              "rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors",
+              active
+                ? "border-brand-ink bg-brand-soft text-brand-ink"
+                : "border-line bg-white text-ink/70 hover:border-brand-line hover:text-brand-ink"
+            )}
+            aria-current={active ? "page" : undefined}
+          >
+            آخر {formatNumber(option)} يوم
+          </Link>
+        );
+      })}
+      <Link
+        href={`/admin/ads?days=${days}`}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-1.5 text-xs font-semibold text-ink/75 transition-colors hover:border-brand-line hover:text-brand-ink"
+      >
+        <Megaphone className="size-3.5" aria-hidden />
+        إدارة الإعلانات
+      </Link>
     </nav>
+  );
+
+  const dayFilter = (
+    <div className="card-surface flex flex-wrap items-center gap-x-3 gap-y-2 p-3.5">
+      <form
+        method="get"
+        action="/admin/analytics"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <label
+          htmlFor="analytics-day"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"
+        >
+          <CalendarDays className="size-4 text-brand-ink" aria-hidden />
+          فلتر يوم محدد
+        </label>
+        <input
+          id="analytics-day"
+          type="date"
+          name="date"
+          defaultValue={selectedDay ?? today}
+          max={today}
+          dir="ltr"
+          className="h-9 rounded-lg border border-line bg-white px-3 text-xs text-ink focus:border-brand-line focus:ring-2 focus:ring-brand/30 focus:outline-none"
+        />
+        <button
+          type="submit"
+          className="inline-flex h-9 items-center rounded-lg bg-brand px-4 text-xs font-bold text-ink transition-colors hover:bg-brand-strong"
+        >
+          عرض اليوم
+        </button>
+      </form>
+      {selectedDay ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand-ink">
+            عرض يوم {dayLabel(selectedDay)}
+          </span>
+          <Link
+            href={`/admin/analytics?days=${days}`}
+            className="text-xs font-semibold text-muted underline-offset-2 transition-colors hover:text-brand-ink hover:underline"
+          >
+            رجوع لكل الفترة
+          </Link>
+        </div>
+      ) : null}
+    </div>
   );
 
   if (!overview) {
@@ -372,6 +467,37 @@ export default async function AdminAnalyticsPage({
 
   const { kpis, daily, funnel, topProducts, sources, devices, browsers, operatingSystems, pages, events } = overview;
   const maxDaily = Math.max(...daily.map((day) => Math.max(day.visits, day.pageviews)), 1);
+  const preAdMargin =
+    finance && finance.productRevenue > 0
+      ? Math.round((finance.grossProfit / finance.productRevenue) * 1000) / 10
+      : 0;
+  const platformMax = finance
+    ? Math.max(...finance.adSpendByPlatform.map((row) => row.amount), 1)
+    : 1;
+  const campaignRows = finance
+    ? finance.adSpendByCampaign.map((spend) => {
+        const key = spend.campaign.trim().toLowerCase();
+        const matched = sources.filter(
+          (source) =>
+            source.campaign !== null &&
+            source.campaign.trim().toLowerCase() === key
+        );
+        const visits = matched.reduce((sum, row) => sum + row.visits, 0);
+        const purchases = matched.reduce((sum, row) => sum + row.purchases, 0);
+        const purchaseValue = matched.reduce(
+          (sum, row) => sum + row.purchaseValue,
+          0
+        );
+        return {
+          campaign: spend.campaign,
+          spend: spend.amount,
+          visits,
+          purchases,
+          purchaseValue,
+          roas: spend.amount > 0 ? purchaseValue / spend.amount : 0,
+        };
+      })
+    : [];
   const funnelSteps = [
     {
       label: "مشاهدات المنتجات",
@@ -400,89 +526,314 @@ export default async function AdminAnalyticsPage({
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">تحليلات الزوار والإعلانات</h1>
+          <h1 className="text-2xl font-bold">تحليلات الزوار والإعلانات والأرباح</h1>
           <p className="mt-1 text-sm text-muted">
-            الفترة: {dayLabel(overview.rangeStart)} → {dayLabel(overview.rangeEnd)} —
-            تتبّع الصفحات، المنتجات، السلة، الطلبات، وحملات ميتا
+            {selectedDay
+              ? `يوم ${dayLabel(selectedDay)}`
+              : `الفترة: ${dayLabel(overview.rangeStart)} → ${dayLabel(overview.rangeEnd)}`}{" "}
+            — الأرباح بعد الإعلانات، سلوك الزوار، الحملات، والطلبات
           </p>
         </div>
         {daysTabs}
       </header>
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-        <KpiCard
-          icon={Users}
-          label="زوار فريدون"
-          value={formatNumber(kpis.visitors)}
-          hint={`${formatNumber(kpis.visits)} جلسة`}
-        />
-        <KpiCard
-          icon={Activity}
-          label="الجلسات"
-          value={formatNumber(kpis.visits)}
-          hint={`زيارات ميتا: ${formatNumber(kpis.metaVisits)}`}
-        />
-        <KpiCard
-          icon={Eye}
-          label="مشاهدات الصفحات"
-          value={formatNumber(kpis.pageviews)}
-          hint={`${formatNumber(kpis.pagesPerVisit)} صفحة / جلسة`}
-        />
-        <KpiCard
-          icon={Percent}
-          label="معدل الارتداد"
-          value={`${formatNumber(kpis.bounceRate)}%`}
-          hint="جلسات بصفحة واحدة"
-        />
-        <KpiCard
-          icon={Clock}
-          label="متوسط مدة الزيارة"
-          value={formatDuration(kpis.avgVisitDurationSeconds)}
-          hint="إجمالي وقت الجلسة"
-        />
-        <KpiCard
-          icon={Timer}
-          label="متوسط مدة الصفحة"
-          value={formatDuration(kpis.avgPageDurationSeconds)}
-          hint={`متوسط التمرير ${formatNumber(kpis.avgScroll)}%`}
-        />
-        <KpiCard
-          icon={TrendingUp}
-          label="معدل التحويل"
-          value={`${formatNumber(kpis.conversionRate)}%`}
-          hint="طلبات لكل جلسة"
-        />
-        <KpiCard
-          icon={ReceiptText}
-          label="الطلبات المكتملة"
-          value={formatNumber(kpis.purchases)}
-          hint={formatPrice(kpis.purchaseValue)}
-        />
-        <KpiCard
-          icon={Eye}
-          label="مشاهدات المنتجات"
-          value={formatNumber(kpis.productViews)}
-          hint={`${formatNumber(kpis.productViewers)} زائر مهتم`}
-        />
-        <KpiCard
-          icon={ShoppingBag}
-          label="إضافات للسلة"
-          value={formatNumber(kpis.addToCart)}
-          hint={`${formatNumber(kpis.addToWishlist)} إضافة للمفضلة`}
-        />
-        <KpiCard
-          icon={MousePointerClick}
-          label="بدء إتمام الطلب"
-          value={formatNumber(kpis.initiateCheckout)}
-          hint="وصول لصفحة الدفع"
-        />
-        <KpiCard
-          icon={Heart}
-          label="إجمالي الأحداث"
-          value={formatNumber(kpis.eventsTotal)}
-          hint="كل أحداث السلوك المسجلة"
-        />
+      {dayFilter}
+
+      {/* Financial performance */}
+      {finance ? (
+        <>
+          <section className="card-surface min-w-0 p-5 sm:p-6">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-bold">الأداء المالي والأرباح</h2>
+                <p className="mt-1 text-xs leading-6 text-muted">
+                  إيراد المنتجات − تكلفة المنتجات − الشحن المدعوم − مصاريف
+                  الإعلانات = الربح بعد الإعلانات
+                </p>
+              </div>
+              <Link
+                href={`/admin/ads?days=${days}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 text-xs font-semibold text-ink/80 transition-colors hover:border-brand-line hover:text-brand-ink"
+              >
+                <Megaphone className="size-4" aria-hidden />
+                إدارة الإعلانات
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+              <KpiCard
+                icon={Banknote}
+                label="إيراد المنتجات"
+                value={formatPrice(finance.productRevenue)}
+                hint={`${formatNumber(finance.ordersCount)} طلب غير ملغي · محصّل ${formatPrice(finance.salesTotal)}`}
+              />
+              <KpiCard
+                icon={ShoppingBag}
+                label="تكلفة المنتجات"
+                value={formatPrice(finance.cogs)}
+                hint="تكلفة التوريد للطلبات"
+              />
+              <KpiCard
+                icon={Truck}
+                label="شحن مدعوم"
+                value={formatPrice(finance.shippingLoss)}
+                hint="فرق تكلفة الشحن اللي المتجر بتحمله"
+              />
+              <KpiCard
+                icon={TrendingUp}
+                label="الربح قبل الإعلانات"
+                value={formatPrice(finance.grossProfit)}
+                hint={`هامش ${formatNumber(preAdMargin)}%`}
+                tone={
+                  finance.grossProfit > 0
+                    ? "positive"
+                    : finance.grossProfit < 0
+                      ? "negative"
+                      : "default"
+                }
+              />
+              <KpiCard
+                icon={Megaphone}
+                label="مصاريف الإعلانات"
+                value={formatPrice(finance.adSpend)}
+                hint={`${formatNumber(finance.adSpendEntries.length)} عملية صرف خلال ${formatNumber(finance.days)} يوم`}
+                tone="warning"
+              />
+              <KpiCard
+                icon={Wallet}
+                label="الربح بعد الإعلانات"
+                value={formatPrice(finance.netProfit)}
+                hint={`هامش صافي ${formatNumber(finance.profitMargin)}%`}
+                tone={
+                  finance.netProfit > 0
+                    ? "positive"
+                    : finance.netProfit < 0
+                      ? "negative"
+                      : "default"
+                }
+              />
+              <KpiCard
+                icon={Target}
+                label="ROAS"
+                value={
+                  finance.roas > 0 ? `${formatNumber(finance.roas)}x` : "—"
+                }
+                hint="إيراد المنتجات ÷ مصاريف الإعلانات"
+                tone={finance.roas >= 1 ? "positive" : "default"}
+              />
+              <KpiCard
+                icon={ReceiptText}
+                label="متوسط إيراد الطلب"
+                value={formatPrice(finance.aov)}
+                hint={`ملغي: ${formatNumber(finance.cancelledOrders)} طلب (${formatPrice(finance.cancelledValue)})`}
+              />
+            </div>
+            <p className="mt-3 rounded-lg border border-line bg-surface/60 px-3.5 py-2.5 text-[11px] leading-6 text-muted">
+              الطلبات الملغية مستبعدة من الحساب · طلبات الفترة:{" "}
+              <b className="text-ink">{formatNumber(finance.allOrders)}</b> ·
+              تم توصيله:{" "}
+              <b className="text-ink">{formatNumber(finance.deliveredOrders)}</b>{" "}
+              · مصاريف الإعلانات تُخصم في يوم الصرف.
+            </p>
+          </section>
+
+          <div className="grid items-start gap-6 xl:grid-cols-[1fr_380px]">
+            <Section
+              title="الأرباح والإعلانات يوميًا"
+              description="إيراد المنتجات، مصاريف الإعلانات، وصافي الربح بعد الإعلانات لكل يوم"
+            >
+              <FinanceDailyChart daily={finance.daily} />
+            </Section>
+
+            <Section
+              title="مصاريف الإعلانات"
+              description="توزيع الصرف خلال الفترة المحددة حسب المنصة والحملة"
+            >
+              {finance.adSpendByPlatform.length === 0 ? (
+                <p className="text-xs leading-6 text-muted">
+                  لا توجد مصاريف إعلانات مسجلة في هذه الفترة — أضف أول مصروف
+                  وسيظهر الربح بعد الإعلانات و ROAS فورًا.
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {finance.adSpendByPlatform.map((row) => (
+                    <li key={row.platform}>
+                      <div className="flex items-center justify-between gap-3 text-xs">
+                        <span className="font-semibold text-ink">
+                          {AD_SPEND_PLATFORM_SHORT_LABELS[row.platform]}
+                        </span>
+                        <span className="shrink-0 tabular-nums text-muted">
+                          {formatPrice(row.amount)} ·{" "}
+                          {formatNumber(row.count)} عملية
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface">
+                        <div
+                          className="h-full rounded-full bg-warning"
+                          style={{
+                            width: `${Math.max(4, (row.amount / platformMax) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {finance.adSpendByCampaign.length > 0 ? (
+                <div className="mt-5 border-t border-line pt-4">
+                  <h3 className="mb-2 text-xs font-bold text-ink">
+                    أعلى الحملات صرفًا
+                  </h3>
+                  <ul className="space-y-2">
+                    {finance.adSpendByCampaign.slice(0, 6).map((row) => (
+                      <li
+                        key={row.campaign}
+                        className="flex items-center justify-between gap-3 text-[11px]"
+                      >
+                        <span
+                          dir="ltr"
+                          className="min-w-0 truncate font-mono text-ink/80"
+                          title={row.campaign}
+                        >
+                          {row.campaign}
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums text-ink">
+                          {formatPrice(row.amount)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <div className="mt-5 border-t border-line pt-4">
+                <Link
+                  href={`/admin/ads?days=${days}`}
+                  className="text-xs font-bold text-brand-ink hover:underline"
+                >
+                  إدارة مصاريف الإعلانات ←
+                </Link>
+              </div>
+            </Section>
+          </div>
+
+          <Section
+            title="سجل مصاريف الإعلانات"
+            description="أضف مصاريف الإعلانات اليومية هنا أو من صفحة الإعلانات — تُحسب تلقائيًا في صافي الربح"
+          >
+            <AdSpendManager
+              entries={finance.adSpendEntries}
+              defaultDate={today}
+              compact
+            />
+          </Section>
+        </>
+      ) : (
+        <div className="card-surface flex items-start gap-3 p-5 text-sm">
+          <AlertTriangle
+            className="mt-0.5 size-5 shrink-0 text-warning"
+            aria-hidden
+          />
+          <div>
+            <p className="font-bold">بيانات الأرباح والإعلانات غير جاهزة</p>
+            <p className="mt-1 leading-7 text-muted">
+              شغّل migration{" "}
+              <code
+                dir="ltr"
+                className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs"
+              >
+                20261230120000_bitora_admin_finance_ad_spend.sql
+              </code>{" "}
+              على قاعدة البيانات لإضافة جدول مصاريف الإعلانات ودالة ملخص الأرباح،
+              ثم أعد تحميل الصفحة.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Traffic KPIs */}
+      <div>
+        <div className="mb-3">
+          <h2 className="text-base font-bold">حركة الزوار والسلوك</h2>
+          <p className="mt-0.5 text-xs text-muted">
+            الجلسات، الصفحات، السلة، والطلبات من تتبّع الموقع
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <KpiCard
+            icon={Users}
+            label="زوار فريدون"
+            value={formatNumber(kpis.visitors)}
+            hint={`${formatNumber(kpis.visits)} جلسة`}
+          />
+          <KpiCard
+            icon={Activity}
+            label="الجلسات"
+            value={formatNumber(kpis.visits)}
+            hint={`زيارات ميتا: ${formatNumber(kpis.metaVisits)}`}
+          />
+          <KpiCard
+            icon={Eye}
+            label="مشاهدات الصفحات"
+            value={formatNumber(kpis.pageviews)}
+            hint={`${formatNumber(kpis.pagesPerVisit)} صفحة / جلسة`}
+          />
+          <KpiCard
+            icon={Percent}
+            label="معدل الارتداد"
+            value={`${formatNumber(kpis.bounceRate)}%`}
+            hint="جلسات بصفحة واحدة"
+          />
+          <KpiCard
+            icon={Clock}
+            label="متوسط مدة الزيارة"
+            value={formatDuration(kpis.avgVisitDurationSeconds)}
+            hint="إجمالي وقت الجلسة"
+          />
+          <KpiCard
+            icon={Timer}
+            label="متوسط مدة الصفحة"
+            value={formatDuration(kpis.avgPageDurationSeconds)}
+            hint={`متوسط التمرير ${formatNumber(kpis.avgScroll)}%`}
+          />
+          <KpiCard
+            icon={TrendingUp}
+            label="معدل التحويل"
+            value={`${formatNumber(kpis.conversionRate)}%`}
+            hint="طلبات لكل جلسة"
+          />
+          <KpiCard
+            icon={ReceiptText}
+            label="الطلبات المكتملة"
+            value={formatNumber(kpis.purchases)}
+            hint={formatPrice(kpis.purchaseValue)}
+          />
+          <KpiCard
+            icon={Eye}
+            label="مشاهدات المنتجات"
+            value={formatNumber(kpis.productViews)}
+            hint={`${formatNumber(kpis.productViewers)} زائر مهتم`}
+          />
+          <KpiCard
+            icon={ShoppingBag}
+            label="إضافات للسلة"
+            value={formatNumber(kpis.addToCart)}
+            hint={`${formatNumber(kpis.addToWishlist)} إضافة للمفضلة`}
+          />
+          <KpiCard
+            icon={MousePointerClick}
+            label="بدء إتمام الطلب"
+            value={formatNumber(kpis.initiateCheckout)}
+            hint="وصول لصفحة الدفع"
+          />
+          <KpiCard
+            icon={Heart}
+            label="إجمالي الأحداث"
+            value={formatNumber(kpis.eventsTotal)}
+            hint="كل أحداث السلوك المسجلة"
+          />
+        </div>
       </div>
 
       {/* Daily chart */}
@@ -649,6 +1000,87 @@ export default async function AdminAnalyticsPage({
         )}
       </Section>
 
+      {/* Product profit */}
+      {finance ? (
+        <Section
+          title="أربح المنتجات"
+          description="الإيراد بعد توزيع الخصم على الأصناف − تكلفة التوريد (الطلبات غير الملغية)"
+        >
+          {finance.productProfit.length === 0 ? (
+            <p className="text-xs leading-6 text-muted">
+              لا توجد طلبات مكتملة/غير ملغية في هذه الفترة لحساب أرباح المنتجات.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line text-xs text-muted">
+                    <th className="py-2 pe-3 text-start font-medium">المنتج</th>
+                    <th className="px-2 py-2 text-center font-medium">الكمية</th>
+                    <th className="px-2 py-2 text-center font-medium">الإيراد</th>
+                    <th className="px-2 py-2 text-center font-medium">التكلفة</th>
+                    <th className="px-2 py-2 text-center font-medium">الربح</th>
+                    <th className="ps-2 py-2 text-center font-medium">الهامش</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line/70">
+                  {finance.productProfit.map((product, index) => {
+                    const margin =
+                      product.revenue > 0
+                        ? Math.round((product.profit / product.revenue) * 1000) /
+                          10
+                        : 0;
+                    return (
+                      <tr
+                        key={`${product.productId ?? product.slug ?? product.name ?? "item"}-${index}`}
+                      >
+                        <td className="max-w-[280px] truncate py-2.5 pe-3">
+                          {product.slug ? (
+                            <Link
+                              href={`/products/${product.slug}`}
+                              target="_blank"
+                              className="font-medium text-ink transition-colors hover:text-brand-ink"
+                            >
+                              {product.name ?? product.slug}
+                            </Link>
+                          ) : (
+                            <span className="font-medium text-ink">
+                              {product.name ?? "—"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2.5 text-center tabular-nums text-muted">
+                          {formatNumber(product.quantity)}
+                        </td>
+                        <td className="px-2 py-2.5 text-center tabular-nums">
+                          {formatPrice(product.revenue)}
+                        </td>
+                        <td className="px-2 py-2.5 text-center tabular-nums text-muted">
+                          {formatPrice(product.cost)}
+                        </td>
+                        <td
+                          className={cn(
+                            "px-2 py-2.5 text-center font-bold tabular-nums",
+                            product.profit >= 0
+                              ? "text-success"
+                              : "text-danger"
+                          )}
+                        >
+                          {formatPrice(product.profit)}
+                        </td>
+                        <td className="ps-2 py-2.5 text-center tabular-nums text-muted">
+                          {formatNumber(margin)}%
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
+      ) : null}
+
       {/* Sources */}
       <Section
         title="المصادر والحملات الإعلانية"
@@ -716,16 +1148,77 @@ export default async function AdminAnalyticsPage({
         )}
       </Section>
 
-      {/* Devices + browsers + OS */}
-      <div className="grid gap-6 md:grid-cols-3">
+      {/* Campaign spend vs traffic */}
+      {finance && campaignRows.length > 0 ? (
+        <Section
+          title="أداء الحملات الإعلانية"
+          description="مصاريف الإعلان مقابل زيارات وطلبات نفس الحملة من UTM (المطابقة تتم باسم الحملة)"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-line text-xs text-muted">
+                  <th className="py-2 pe-3 text-start font-medium">الحملة</th>
+                  <th className="px-2 py-2 text-center font-medium">المصاريف</th>
+                  <th className="px-2 py-2 text-center font-medium">زيارات</th>
+                  <th className="px-2 py-2 text-center font-medium">طلبات</th>
+                  <th className="px-2 py-2 text-center font-medium">قيمة الطلبات</th>
+                  <th className="ps-2 py-2 text-center font-medium">ROAS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line/70">
+                {campaignRows.map((row) => (
+                  <tr key={row.campaign}>
+                    <td className="max-w-[240px] truncate py-2.5 pe-3">
+                      <span
+                        dir="ltr"
+                        className="inline-block font-mono text-xs font-semibold text-ink"
+                        title={row.campaign}
+                      >
+                        {row.campaign}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2.5 text-center font-semibold tabular-nums text-warning">
+                      {formatPrice(row.spend)}
+                    </td>
+                    <td className="px-2 py-2.5 text-center tabular-nums text-muted">
+                      {formatNumber(row.visits)}
+                    </td>
+                    <td className="px-2 py-2.5 text-center tabular-nums text-muted">
+                      {formatNumber(row.purchases)}
+                    </td>
+                    <td className="px-2 py-2.5 text-center tabular-nums">
+                      {row.purchaseValue > 0
+                        ? formatPrice(row.purchaseValue)
+                        : "—"}
+                    </td>
+                    <td
+                      className={cn(
+                        "ps-2 py-2.5 text-center font-bold tabular-nums",
+                        row.roas >= 1 ? "text-success" : "text-ink"
+                      )}
+                    >
+                      {row.roas > 0 ? `${formatNumber(row.roas)}x` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-[11px] leading-6 text-muted">
+            قيمة الطلبات هنا من أحداث الموقع (UTM) وقد تختلف عن الطلبات الفعلية في
+            الحساب المالي — استخدم الإيراد الفعلي في بطاقة الأداء المالي.
+          </p>
+        </Section>
+      ) : null}
+
+      {/* Browsers + OS */}
+      <div className="grid gap-6 md:grid-cols-2">
         <Section title="المتصفحات">
           <BreakdownList rows={browsers} />
         </Section>
         <Section title="أنظمة التشغيل">
           <BreakdownList rows={operatingSystems} />
-        </Section>
-        <Section title="أجهزة الزوار">
-          <BreakdownList rows={devices} />
         </Section>
       </div>
 
